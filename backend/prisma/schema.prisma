@@ -1,0 +1,476 @@
+// NeuroFit Brain Health App - Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// USER & AUTHENTICATION
+// ============================================================================
+
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  passwordHash      String?
+  firstName         String?
+  lastName          String?
+  dateOfBirth       DateTime?
+  gender            String?
+  profileImageUrl   String?
+
+  // Authentication
+  emailVerified     Boolean   @default(false)
+  verificationToken String?
+  resetToken        String?
+  resetTokenExpiry  DateTime?
+
+  // OAuth
+  googleId          String?   @unique
+  facebookId        String?   @unique
+  appleId           String?   @unique
+
+  // Settings
+  preferences       Json      @default("{}")
+  privacySettings   Json      @default("{}")
+  notificationSettings Json   @default("{}")
+
+  // Subscription
+  subscriptionTier  String    @default("free") // free, premium, family
+  subscriptionExpiry DateTime?
+
+  // Timestamps
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  lastLoginAt       DateTime?
+
+  // Relations
+  sessions          Session[]
+  cognitiveScores   CognitiveScore[]
+  exerciseSessions  ExerciseSession[]
+  sleepRecords      SleepRecord[]
+  nutritionLogs     NutritionLog[]
+  activityRecords   ActivityRecord[]
+  stressRecords     StressRecord[]
+  achievements      UserAchievement[]
+  streaks           Streak[]
+  goals             Goal[]
+  insights          Insight[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  token        String   @unique
+  refreshToken String   @unique
+  deviceInfo   Json?
+  ipAddress    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("sessions")
+}
+
+// ============================================================================
+// COGNITIVE EXERCISES
+// ============================================================================
+
+model Exercise {
+  id                String    @id @default(uuid())
+  name              String
+  description       String
+  category          String    // memory, attention, problem_solving, processing_speed
+  subcategory       String?
+  difficultyBase    Int       @default(1) // 1-10 base difficulty
+  instructions      Json
+  configuration     Json      // game-specific config
+  thumbnailUrl      String?
+
+  // Scoring parameters
+  scoreFormula      String    // formula for calculating scores
+  maxScore          Int       @default(100)
+  timeLimit         Int?      // seconds, null for untimed
+
+  // Content
+  assets            Json      @default("[]") // images, sounds, etc.
+
+  // Metadata
+  tags              String[]
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  sessions          ExerciseSession[]
+
+  @@index([category])
+  @@map("exercises")
+}
+
+model ExerciseSession {
+  id                String    @id @default(uuid())
+  userId            String
+  exerciseId        String
+
+  // Performance
+  score             Int
+  accuracy          Float?    // percentage
+  reactionTime      Int?      // milliseconds
+  completionTime    Int?      // seconds
+  difficulty        Int       // adaptive difficulty at time of play
+
+  // Session details
+  gameplayData      Json      // detailed gameplay log
+  interrupted       Boolean   @default(false)
+
+  // Timestamps
+  startedAt         DateTime
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercise          Exercise  @relation(fields: [exerciseId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([exerciseId])
+  @@map("exercise_sessions")
+}
+
+model CognitiveScore {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Overall score
+  overallScore      Int       // 0-100
+
+  // Category scores
+  memoryScore       Int
+  attentionScore    Int
+  problemSolvingScore Int
+  processingSpeedScore Int
+
+  // Percentile rankings
+  overallPercentile Int?
+  ageGroupPercentile Int?
+
+  // Calculation metadata
+  sessionsConsidered Int
+  calculatedAt      DateTime
+  validUntil        DateTime
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, calculatedAt])
+  @@map("cognitive_scores")
+}
+
+// ============================================================================
+// LIFESTYLE TRACKING
+// ============================================================================
+
+model SleepRecord {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Sleep data
+  bedTime           DateTime
+  wakeTime          DateTime
+  durationMinutes   Int
+  qualityScore      Int       // 1-10 subjective rating
+
+  // Sleep stages (if from wearable)
+  deepSleepMinutes  Int?
+  remSleepMinutes   Int?
+  lightSleepMinutes Int?
+  awakeMinutes      Int?
+
+  // Context
+  notes             String?
+  interruptions     Int?
+
+  createdAt         DateTime  @default(now())
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, bedTime])
+  @@map("sleep_records")
+}
+
+model NutritionLog {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Meal data
+  mealType          String    // breakfast, lunch, dinner, snack
+  timestamp         DateTime
+
+  // Nutrition
+  foods             Json      // array of food items
+  brainHealthScore  Int?      // 1-10 based on brain-healthy nutrients
+
+  // Key nutrients
+  omega3mg          Int?
+  antioxidants      Int?
+  vitamins          Json?
+
+  // Context
+  calories          Int?
+  notes             String?
+
+  createdAt         DateTime  @default(now())
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, timestamp])
+  @@map("nutrition_logs")
+}
+
+model ActivityRecord {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Activity data
+  activityType      String    // walking, running, cycling, yoga, etc.
+  startTime         DateTime
+  endTime           DateTime
+  durationMinutes   Int
+
+  // Intensity
+  intensity         String    // low, moderate, high
+  heartRateAvg      Int?
+  caloriesBurned    Int?
+  distance          Float?    // km
+
+  // Context
+  notes             String?
+
+  createdAt         DateTime  @default(now())
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startTime])
+  @@map("activity_records")
+}
+
+model StressRecord {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Stress/Mood data
+  timestamp         DateTime
+  stressLevel       Int       // 1-10
+  moodScore         Int       // 1-10
+
+  // Activities
+  meditationMinutes Int       @default(0)
+  breathingExercises Int      @default(0)
+  journaling        Boolean   @default(false)
+
+  // Context
+  triggers          String[]
+  notes             String?
+
+  createdAt         DateTime  @default(now())
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, timestamp])
+  @@map("stress_records")
+}
+
+// ============================================================================
+// GAMIFICATION & ENGAGEMENT
+// ============================================================================
+
+model Achievement {
+  id                String    @id @default(uuid())
+  name              String
+  description       String
+  category          String    // exercise, streak, lifestyle, social
+  iconUrl           String?
+
+  // Requirements
+  requirements      Json      // conditions to earn
+  points            Int       @default(10)
+  tier              String    @default("bronze") // bronze, silver, gold, platinum
+
+  // Metadata
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+
+  // Relations
+  userAchievements  UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id                String    @id @default(uuid())
+  userId            String
+  achievementId     String
+
+  // Progress
+  progress          Float     @default(0) // 0-1
+  earned            Boolean   @default(false)
+  earnedAt          DateTime?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement       Achievement @relation(fields: [achievementId], references: [id])
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+  @@map("user_achievements")
+}
+
+model Streak {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Streak data
+  type              String    // daily_login, exercise, meditation, etc.
+  currentStreak     Int       @default(0)
+  longestStreak     Int       @default(0)
+  lastActivityDate  DateTime?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@index([userId])
+  @@map("streaks")
+}
+
+model Goal {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Goal data
+  title             String
+  description       String?
+  category          String    // cognitive, lifestyle, custom
+  targetType        String    // score_improvement, frequency, duration
+  targetValue       Float
+  currentValue      Float     @default(0)
+
+  // Timeline
+  startDate         DateTime
+  endDate           DateTime
+
+  // Status
+  status            String    @default("active") // active, completed, abandoned
+  completedAt       DateTime?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("goals")
+}
+
+// ============================================================================
+// INSIGHTS & RECOMMENDATIONS
+// ============================================================================
+
+model Insight {
+  id                String    @id @default(uuid())
+  userId            String
+
+  // Insight data
+  type              String    // trend, recommendation, milestone, alert
+  category          String    // cognitive, sleep, nutrition, exercise, stress
+  title             String
+  message           String
+
+  // Data backing
+  dataPoints        Json      // relevant data used to generate insight
+  confidence        Float     // 0-1
+
+  // Actions
+  actionable        Boolean   @default(false)
+  actionItems       Json?     // suggested actions
+
+  // Status
+  isRead            Boolean   @default(false)
+  isDismissed       Boolean   @default(false)
+
+  // Timestamps
+  generatedAt       DateTime  @default(now())
+  expiresAt         DateTime?
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, generatedAt])
+  @@index([userId, isRead])
+  @@map("insights")
+}
+
+// ============================================================================
+// SYSTEM & ANALYTICS
+// ============================================================================
+
+model DailyChallenge {
+  id                String    @id @default(uuid())
+  date              DateTime  @unique
+  exercises         Json      // array of exercise IDs
+  theme             String?
+  description       String?
+  bonusPoints       Int       @default(50)
+
+  createdAt         DateTime  @default(now())
+
+  @@index([date])
+  @@map("daily_challenges")
+}
+
+model AppMetrics {
+  id                String    @id @default(uuid())
+  date              DateTime  @unique
+
+  // Usage metrics
+  activeUsers       Int
+  newUsers          Int
+  sessionsTotal     Int
+  avgSessionDuration Float
+
+  // Engagement
+  exercisesCompleted Int
+  avgScoreImprovement Float
+  retentionRate     Float
+
+  // Performance
+  avgLoadTime       Float
+  errorRate         Float
+
+  createdAt         DateTime  @default(now())
+
+  @@index([date])
+  @@map("app_metrics")
+}
